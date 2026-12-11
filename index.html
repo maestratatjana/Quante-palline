@@ -363,6 +363,9 @@ body{background:
 
 #homeBtn{width:clamp(50px,4.6vw,66px);height:clamp(50px,4.6vw,66px);font-size:clamp(28px,2.8vw,40px);border-radius:16px;box-shadow:0 4px 0 #b9cdf0;flex:none;line-height:1}
 @media (max-width:700px){#homeBtn{width:44px;height:44px;font-size:26px;border-radius:12px}}
+
+button.send{font-family:inherit;cursor:pointer}
+button.send:disabled{cursor:default}
 </style>
 </head>
 <body>
@@ -649,8 +652,14 @@ function formUrl(){
   const avg=LOG.length?(LOG.reduce((a,x)=>a+x.t,0)/LOG.length).toFixed(1).replace('.',','):'0';
   const punti=`${first}/${LOG.length} giuste al primo colpo`+(slow.length?` (${slow.length} lente)`:'')+` · tempo medio ${avg} s · strisce ${LOG.length}/${ROUNDS()}`;
   const err=String(LOG.reduce((a,x)=>a+x.tries.length-1,0));
-  const build=e=>FORM+'?'+[[F_ALUNNO,nomeAl(STUDENT)],[F_GIOCO,gioco],[F_PUNTI,punti],[F_ERRORI,e]].map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')+'&submit=Submit';
-  return build(err);
+  const q=[[F_ALUNNO,nomeAl(STUDENT)],[F_GIOCO,gioco],[F_PUNTI,punti],[F_ERRORI,err]].map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+  return FORM+'?'+q+'&submit=Submit';
+}
+/* consegna "silenziosa": il risultato parte dall'interno del gioco, senza aprire pagine.
+   Se il browser la blocca (per esempio dentro claude.ai), compare il pulsante con il link. */
+async function sendSilent(){
+  const u=formUrl(), q=u.slice(u.indexOf('?')+1);
+  await fetch(FORM,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q});
 }
 function showEnd(){
   cancelAnimationFrame(raf);gLock=true;saveProg();
@@ -658,12 +667,20 @@ function showEnd(){
   const e=$('#endArea');
   e.innerHTML=`<div class="endbox"><div class="big">${full?'⭐':'🙂'}</div>
     <p>Giuste: <b>${first}</b> su <b>${LOG.length}</b></p>
-    ${FORM?`<a class="send" id="send" href="${formUrl()}" target="_blank" rel="noopener">📨 Consegna alla maestra</a>`:'<p style="font-size:20px;color:#8a7a5c">(La consegna alla maestra non è ancora collegata.)</p>'}
+    ${FORM?`<button class="send" id="send">📨 Consegna alla maestra</button>`:''}
     <p id="sendMsg" style="font-size:20px"></p>
     <div class="ctrl">${full?'':'<button class="btn" id="backPlay">◀ Continua a giocare</button>'}<button class="btn primary" id="again2">🔄 Gioca ancora</button></div></div>`;
   $('#playArea').classList.add('hidden');e.classList.remove('hidden');
-  if($('#send'))$('#send').onclick=()=>{$('#send').textContent='✅ Consegnato!';$('#send').classList.add('sent');clearProg();
-    $('#sendMsg').textContent='Si è aperta una pagina che dice che la risposta è stata registrata: puoi chiuderla.'};
+  if($('#send'))$('#send').onclick=async()=>{
+    const b=$('#send');if(b.dataset.busy)return;b.dataset.busy='1';b.textContent='📨 …';
+    try{await sendSilent();b.textContent='✅ Consegnato!';b.classList.add('sent');b.disabled=true;clearProg();$('#sendMsg').textContent=''}
+    catch(err){
+      // invio bloccato: si torna al metodo con la pagina che si apre
+      const a=document.createElement('a');a.className='send';a.id='send';a.href=formUrl();a.target='_blank';a.rel='noopener';a.textContent='📨 Consegna alla maestra';
+      a.onclick=()=>{a.textContent='✅ Consegnato!';a.classList.add('sent');clearProg()};
+      b.replaceWith(a);
+    }
+  };
   if($('#backPlay'))$('#backPlay').onclick=()=>{if(full){newSession(false);return}e.classList.add('hidden');$('#playArea').classList.remove('hidden');gameNext()};
   $('#again2').onclick=()=>newSession(false);
 }
